@@ -154,6 +154,9 @@
   input[type=range]::-moz-range-progress { height: 8px; border-radius: 4px; background: var(--red); }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -9px; border-radius: 50%; background: #fff; border: 3px solid var(--red); box-shadow: 0 2px 4px rgb(0 0 0 / .2); }
   input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 3px solid var(--red); }
+  /* fascia del range consigliato sotto il cursore: allineata al centro del pallino (26px) */
+  .band { position: relative; height: 4px; margin: -14px 13px 12px; }
+  .band i { position: absolute; top: 0; bottom: 0; left: var(--from); width: calc(var(--to) - var(--from)); border-radius: 2px; background: var(--gold); }
   .scale { display: flex; justify-content: space-between; margin-top: -4px; font: 600 .82rem var(--cond); color: var(--muted); font-variant-numeric: tabular-nums; }
   .weak { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); }
   .weak p { margin: 0 0 10px; }
@@ -416,8 +419,10 @@
         <label class="switch" data-show="equal"><input type="checkbox" name="equal" role="switch" checked> Dividi tutto in panetti uguali</label>
         <div class="slider" data-show="ball">
           <div class="slider-top"><label class="lbl" for="ball">Peso panetto</label><output id="ball-out" for="ball"></output></div>
-          <input type="range" name="ball" id="ball" step="5">
+          <input type="range" name="ball" id="ball" step="5" aria-describedby="ball-hint">
+          <div class="band" aria-hidden="true"><i id="ball-band"></i></div>
           <div class="scale" aria-hidden="true"><span id="ball-min"></span><span id="ball-max"></span></div>
+          <p class="hint" id="ball-hint"></p>
         </div>
         <div class="split" data-show="split" aria-live="polite"><output id="split-out"></output><span id="split-note"></span></div>
         <p class="hint" id="qty-hint"></p>
@@ -539,7 +544,15 @@
     const lim = M.hydrationLimit({ style: f.style.value, machine: f.machine.value, ...flour() });
     set('hydration', lim.min, Math.max(lim.min, lim.max), '%');
     if (wantedHydration != null) f.hydration.value = wantedHydration; // il browser lo riporta nel range
-    if (st.ballRange) set('ball', ...st.ballRange, ' g');
+    if (st.ballRange) {
+      // si può scegliere anche fuori dal range consigliato (es. forno piccolo): il range resta segnato
+      const [lo, hi] = st.ballRange, min = Math.floor(lo * .6 / 10) * 10, max = Math.ceil(hi * 1.35 / 10) * 10;
+      const v = +f.ball.value;
+      set('ball', min, max, ' g');
+      if (v) f.ball.value = v;
+      const pos = x => ((x - min) / (max - min) * 100) + '%';
+      $('ball-band').style.setProperty('--from', pos(lo)); $('ball-band').style.setProperty('--to', pos(hi));
+    }
     return lim;
   }
 
@@ -577,6 +590,13 @@
     $('ball-out').textContent = `${f.ball.value} g`;
     f.ball.setAttribute('aria-valuetext', `${f.ball.value} grammi`);
     fill(f.hydration); fill(f.ball);
+    if (st.ballRange) {
+      const b = +f.ball.value, [lo, hi] = st.ballRange;
+      $('ball-hint').textContent = b < lo ? `Più piccolo del consigliato (${lo}–${hi}\u00a0g, la fascia dorata): pizza più stretta, va bene per un forno piccolo.`
+        : b > hi ? `Più grande del consigliato (${lo}–${hi}\u00a0g, la fascia dorata): pizza più larga o più spessa.`
+        : `Consigliato per la ${st.label}: ${lo}–${hi}\u00a0g, la fascia dorata.`;
+      $('ball-hint').classList.toggle('over', b < lo || b > hi);
+    }
 
     // farina troppo debole per lo stile: niente slider bloccato, un messaggio con le strade possibili
     $('hydration-box').hidden = lim.tooWeak;
@@ -905,7 +925,9 @@
     $('late').innerHTML = lateHtml;
 
     // avvisi: senza duplicare quello che la targa o l'impostazione hanno già detto
-    const alerts = r.alerts.filter(a => !(late && /consiglio \d+–\d+ ore/.test(a)));
+    const alerts = r.alerts.filter(a => !(late && /consiglio \d+–\d+ ore/.test(a))
+      // peso del panetto scelto a mano: già detto sotto il cursore, qui resta solo per la divisione automatica
+      && !(/^Panetti da \d+ g: per/.test(a) && !(p.quantityBasis === 'flour' && p.division === 'equal')));
     $('alerts').innerHTML = alerts.map(a => `<p>${esc(a)}</p>`).join('');
     $('alerts').hidden = !alerts.length;
 

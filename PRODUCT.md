@@ -47,7 +47,7 @@ Il flusso ha due schermate: una per le impostazioni e una con il riassunto delle
 - **Impastatrici**: spirale, planetaria, a mano. La planetaria limita l'idratazione al 72%, tranne nella teglia, dove la struttura nasce da bassinage e pieghe.
 - **Farine**: elenco preimpostato e scalabile (oggi Caputo Nuvola, Pizzeria, Saccorosso) più l'inserimento manuale del W e dell'assorbimento facoltativo. Idratazione massima stimata dal W: `33 + 0,1375 × W`.
 - **Idratazione**: il massimo è il più basso tra il limite dello stile, quello dell'impastatrice e quello della farina, e l'interfaccia dice quale dei tre sta limitando.
-- **Quantità**: per numero di panetti, oppure per kg di farina con divisione automatica in parti uguali dentro il range dello stile (il calcolo conta anche acqua, sale e olio).
+- **Quantità**: per numero di panetti, oppure per kg di farina con divisione automatica in parti uguali dentro il range dello stile (il calcolo conta anche acqua, sale e olio). Il peso del panetto si sceglie anche fuori dal range consigliato (circa 60–135% dei suoi estremi, es. 240 g per un forno piccolo): il range resta segnato come fascia dorata sotto il cursore e un avviso lo dice.
 - **Modello**: simulazione termica minuto per minuto e attività del lievito tarata sul Calcolapizza. Col frigo i tempi sono fissi (2 h prima del frigo, 4 h fuori frigo) ed è il lievito ad adattarsi.
 - **Frigo e ore**: sotto il minimo di ore dello stile il frigo non è permesso: si disattiva da solo, con il motivo, e torna quando le ore bastano.
 - **Persistenza**: le impostazioni restano nel browser di chi usa la pagina (localStorage); non ci sono account né dati sul server.
