@@ -22,7 +22,7 @@
     --ink: #1e1a16; --muted: #5f5a52; --line: #e2ddd5; --line-strong: #9c9488; --leader: #c9b48e;
     --paper: #ffffff; --wash: #f4f4f2; --warn: #7a4d00; --warn-bg: #fff1cc;
     --focus: #1f5a3a;
-    --ph-mix: #77796f; --ph-bulk: #d4701f; --ph-ball: #a8231b; --ph-preCold: #c99a12; --ph-cold: #3f86ad;
+    --ph-mix: #77796f; --ph-bulk: #d4701f; --ph-ball: #a8231b; --ph-preCold: #c99a12; --ph-cold: #3f86ad; --ph-pause: #3f86ad;
     --ph-out: #5e8c3a; --ph-proof: #5e8c3a; --ph-oven: #b8461b; --ph-bake: #6e140f;
     --script: Shrikhand, "Georgia", serif;
     --sans: Barlow, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -32,14 +32,14 @@
     :root:not([data-theme="light"]) {
       --basil-soft: #1d2a22; --ink: #f1ece4; --muted: #b3aca1; --line: #36312b; --line-strong: #6f685e; --leader: #6d5f45;
       --paper: #221e1a; --wash: #171411; --warn: #f3c768; --warn-bg: #3a2e14; --focus: #d6a142;
-      --ph-mix: #9a9c93; --ph-bulk: #ec8b45; --ph-ball: #e0634f; --ph-preCold: #e2bb4a; --ph-cold: #6fb0d0;
+      --ph-mix: #9a9c93; --ph-bulk: #ec8b45; --ph-ball: #e0634f; --ph-preCold: #e2bb4a; --ph-cold: #6fb0d0; --ph-pause: #6fb0d0;
       --ph-out: #8fbd6c; --ph-proof: #8fbd6c; --ph-oven: #f0975a; --ph-bake: #e0634f;
     }
   }
   :root[data-theme="dark"] {
     --basil-soft: #1d2a22; --ink: #f1ece4; --muted: #b3aca1; --line: #36312b; --line-strong: #6f685e; --leader: #6d5f45;
     --paper: #221e1a; --wash: #171411; --warn: #f3c768; --warn-bg: #3a2e14; --focus: #d6a142;
-    --ph-mix: #9a9c93; --ph-bulk: #ec8b45; --ph-ball: #e0634f; --ph-preCold: #e2bb4a; --ph-cold: #6fb0d0;
+    --ph-mix: #9a9c93; --ph-bulk: #ec8b45; --ph-ball: #e0634f; --ph-preCold: #e2bb4a; --ph-cold: #6fb0d0; --ph-pause: #6fb0d0;
     --ph-out: #8fbd6c; --ph-proof: #8fbd6c; --ph-oven: #f0975a; --ph-bake: #e0634f;
   }
   * { box-sizing: border-box; }
@@ -301,6 +301,9 @@
   .measure label { flex: 1 1 200px; }
   .measure .ghost { min-height: 46px; padding: 0 14px; border-radius: 10px; border: 1.5px solid currentColor; background: transparent; color: inherit; font: 600 .95rem var(--sans); cursor: pointer; }
   .measure .replan { margin: 8px 0 0; font-size: .9rem; }
+  .move-hint { margin: 6px 0 0; font-size: .9rem; color: var(--muted); }
+  .move-hint.over { color: var(--warn); font-weight: 600; }
+  .step.now .move-hint { color: var(--on-basil-muted); }
   /* chiusura: dopo le due colonne, al centro della pagina, con un filo oro sopra */
   .end { max-width: 1120px; margin: 8px auto 0; padding: 0 16px calc(56px + env(safe-area-inset-bottom)); text-align: center; font-size: 2rem; color: var(--red); }
   .end::before { content: ""; display: block; width: 64px; height: 2px; margin: 0 auto 14px; background: var(--gold); }
@@ -473,7 +476,7 @@
 </section>
 
 <!-- il ?v= va cambiato quando cambia model.js, così il browser non usa una copia vecchia -->
-<script src="model.js?v=2026-11-14"></script>
+<script src="model.js?v=2026-12-07"></script>
 <script>
 (() => {
   'use strict';
@@ -897,6 +900,34 @@
     };
   }
 
+  // passaggio spostato più tardi: nel frattempo l'impasto sta in frigo
+  function moveHtml(ph, r, t) {
+    if (ph.id === 'pause') return `<div class="measure"><button type="button" class="ghost" id="unpause">Annulla lo spostamento</button></div>`;
+    const slot = r.movable[ph.id];
+    // uno spostamento alla volta: finché c'è, si cambia solo quello
+    if (!slot || slot.earliest <= t || (r.pause && r.pause.before !== ph.id)) return '';
+    const at = r.pause?.before === ph.id ? r.pause.at : suggestAt(slot);
+    return `<details class="move"><summary>${chev}${r.pause?.before === ph.id ? 'Cambia orario' : 'Sposta più tardi'}</summary><div class="measure">
+      <div class="measure-row"><label class="field">Riprendi alle<input type="time" class="move-at" data-id="${ph.id}" value="${clock(at)}" aria-describedby="move-${ph.id}"></label><button type="button" class="ghost move-go" data-id="${ph.id}">Sposta</button></div>
+      <p class="move-hint" id="move-${ph.id}">Fino ad allora l’impasto sta in frigo. Si può riprendere dalle ${esc(clock(slot.earliest))} alle ${esc(dayKey(slot.latest) === dayKey(slot.earliest) ? clock(slot.latest) : when(slot.latest))}.</p>
+    </div></details>`;
+  }
+  // proposta: le 8 del mattino se ci stanno, altrimenti la prima mezz'ora utile
+  function suggestAt(slot) {
+    const d = new Date(slot.earliest); d.setHours(8, 0, 0, 0);
+    if (d.getTime() < slot.earliest) d.setDate(d.getDate() + 1);
+    if (d.getTime() <= slot.latest) return d.getTime();
+    return Math.min(slot.latest, Math.ceil(slot.earliest / (30 * MIN)) * 30 * MIN);
+  }
+  // "08:00" → il primo orario così a partire dal momento in cui il passaggio cadrebbe
+  function atFromClock(value, slot) {
+    const [h, m] = value.split(':').map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    const d = new Date(slot.earliest); d.setHours(h, m, 0, 0);
+    if (d.getTime() < slot.earliest) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+
   function render() {
     const p = { ...input, ...(measured != null ? { measuredDoughTemp: measured } : {}) };
     const r = M.calculate(p), st = M.STYLES[p.style], mc = M.MACHINES[p.machine];
@@ -989,6 +1020,7 @@
             ${ph.steps.length ? `<ol>${ph.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
             ${ph.why ? `<p class="why">${whyText(ph.why)}</p>` : ''}
           </details>
+          ${moveHtml(ph, r, t)}
         </li>`;
       }
       html += '</ol>';
@@ -1030,9 +1062,30 @@
     try { el.setSelectionRange(pos, pos); } catch {}
   });
   $('plan').addEventListener('click', e => { if (e.target.id === 'clear-measured') { measured = null; render(); if (saved) saveRun(); $('measured').focus(); } });
+  $('plan').addEventListener('click', e => {
+    const go = e.target.closest('.move-go'), un = e.target.closest('#unpause');
+    if (un) {
+      const id = input.pause?.before;
+      input = { ...input }; delete input.pause; render(); if (saved) saveRun();
+      document.querySelector(`.step[data-id="${id}"] h3`)?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (!go) return;
+    const id = go.dataset.id, slot = current.r.movable[id], field = document.querySelector(`.move-at[data-id="${id}"]`);
+    const at = field && atFromClock(field.value, slot), hint = $('move-' + id);
+    if (at == null || at > slot.latest) {
+      hint.classList.add('over');
+      hint.textContent = at == null ? 'Scegli un orario.' : `Troppo tardi: per arrivare all’infornata si riprende al massimo alle ${clock(slot.latest)}.`;
+      field?.focus();
+      return;
+    }
+    input = { ...input, pause: { before: id, at } };
+    render(); if (saved) saveRun();
+    document.querySelector('.step[data-id="pause"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
   $('late').addEventListener('click', e => {
     if (e.target.id !== 'no-fridge') return;
-    wantFridge = false; f.fridge.checked = false; input = { ...input, fridge: false }; measured = null;
+    wantFridge = false; f.fridge.checked = false; input = { ...input, fridge: false, pause: undefined }; measured = null;
     save(); if (saved) saveRun(); syncSetup(); render(); $('sum-title').focus();
   });
 

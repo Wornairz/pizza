@@ -143,6 +143,7 @@
     bulk: 'Puntata (lievitazione in massa): prima lievitazione a massa unica. Il lievito parte, il glutine si distende e si rinforza, iniziano gli aromi. Dà forza e struttura prima di dividere.',
     ball: 'Staglio e formatura: si divide e si dà tensione ai panetti. La pirlatura crea una superficie liscia e tesa che tratterrà i gas dell’ultima lievitazione.',
     preCold: 'Avvio prima del freddo: una breve ripartenza a temperatura ambiente perché il lievito sia già attivo quando i panetti entrano in frigo.',
+    pause: 'Sosta in frigo scelta da te: al freddo il lievito rallenta di circa dieci volte, così il passaggio successivo si sposta a un orario comodo. Il lievito è già dosato per questa sosta.',
     cold: 'Maturazione a freddo (retardation): al freddo il lievito quasi si ferma, ma gli enzimi continuano a scomporre amidi e proteine. Risultato: più aroma, più digeribilità, panetti più facili da stendere e finestra d’uso più lunga, senza che il volume esploda.',
     out: 'Appretto (lievitazione finale): i panetti tornano in temperatura e fanno l’ultima crescita, fino a +70–80%. Diventano morbidi e distesi, pronti da stendere.',
     proof: 'Appretto (lievitazione finale): ultima crescita dei panetti fino a +70–80%, morbidi e distesi, pronti da stendere.',
@@ -333,7 +334,80 @@
 
   /* ---------- programma ---------- */
 
+  /*
+   * Passaggio spostato: `p.pause = { before, at }`. Fra il passaggio precedente e l'orario `at`
+   * l'impasto sta in frigo (in massa prima di puntata o staglio, in panetti prima di «Prima del frigo»).
+   * Le durate che precedono il passaggio sono fisse, quindi l'orario naturale non dipende dal lievito.
+   */
+  const PAUSE_MIN_COLD = 1;  // ore: frigo minimo dopo la ripresa, nel programma col frigo
+  const PAUSE_MIN_PROOF = 4; // ore: appretto minimo dopo la ripresa, senza frigo
+
+  function bulkFixed(p) { return p.style === 'teglia' || p.style === 'roman' ? 0.5 : 1; }
+
+  /** Passaggi spostabili: { id: { offset, latest } } in ore dall'inizio. */
+  function pauseSlots(p) {
+    const mix = mixPlan(p).minutes / 60, bulk = bulkFixed(p), teglia = p.style === 'teglia';
+    const slots = {};
+    const add = (id, offset, after) => { const latest = p.hours - after; if (latest - offset >= 0.5) slots[id] = { offset, latest }; };
+    if (p.fridge) {
+      const tauBalls = teglia ? TEGLIA_TAU : BALL_TAU;
+      const out = Math.max(MIN_OUT, warmTime(p.fridgeTemp, OUT_TARGET_TEMP, p.room, tauBalls), OUT_H);
+      const tail = PRE_COLD_H + PAUSE_MIN_COLD + out;
+      add('bulk', mix, bulk + tail);
+      if (!teglia) add('ball', mix + bulk, tail);
+      add('preCold', mix + bulk, tail);
+    } else {
+      add('bulk', mix, bulk + PAUSE_MIN_PROOF);
+      add('ball', mix + bulk, PAUSE_MIN_PROOF);
+    }
+    return slots;
+  }
+
+  /** { before, hours, mass } oppure null; l'orario oltre il limite viene riportato al limite. */
+  function resolvePause(p, notes) {
+    const pz = p.pause;
+    if (!pz || !Number.isFinite(pz.at)) return null;
+    const slot = pauseSlots(p)[pz.before];
+    if (!slot) return null;
+    let hours = (pz.at - (p.start ?? 0)) / H - slot.offset;
+    if (hours > slot.latest - slot.offset + 1e-6) { hours = slot.latest - slot.offset; notes.push('Il passaggio spostato è stato anticipato: più tardi non resterebbe tempo per arrivare all’infornata.'); }
+    if (hours < 0.25) return null;
+    return { before: pz.before, hours, mass: pz.before !== 'preCold' || p.style === 'teglia' };
+  }
+
+  /** Senza frigo, con sosta in frigo: puntata breve e fissa, appretto fino all'infornata. */
+  function planRoomPaused(p, fdt, yeast) {
+    const pz = p._pause, teglia = p.style === 'teglia';
+    const mix = mixPlan(p).minutes / 60, bulk = bulkFixed(p);
+    const tauBalls = teglia ? TEGLIA_TAU : BALL_TAU;
+    const s = run(sim(fdt), fdt, 1e9, mix);
+    const cool = () => run(s, p.fridgeTemp, BULK_TAU + 0.6, pz.hours);
+    if (pz.before === 'bulk') cool();
+    run(s, p.room, BULK_TAU, bulk);
+    const bulkGrowth = yeast * s.eq;
+    if (pz.before === 'ball') cool();
+    const tempOut = s.temp;
+    const proof = p.hours - mix - bulk - pz.hours;
+    const proofNeeded = runUntil(copy(s), p.room, tauBalls, yeast, GROWTH.end, 96);
+    run(s, p.room, tauBalls, Math.max(0, proof));
+    const pause = { id: 'pause', hours: pz.hours, mass: true, temp: tempOut };
+    return {
+      phases: [
+        { id: 'mix', hours: mix, temp: fdt },
+        ...(pz.before === 'bulk' ? [pause] : []),
+        { id: 'bulk', hours: bulk, growth: bulkGrowth, resumed: pz.before === 'bulk' },
+        ...(pz.before === 'ball' ? [pause] : []),
+        { id: 'ball', hours: 0, resumed: pz.before === 'ball' },
+        { id: 'proof', hours: proof, growth: GROWTH.end },
+        { id: 'bake', hours: 0 },
+      ],
+      readyAfter: mix + bulk + pz.hours + proofNeeded,
+      finalGrowth: yeast * s.eq,
+    };
+  }
+
   function planRoom(p, fdt, yeast) {
+    if (p._pause) return planRoomPaused(p, fdt, yeast);
     const mix = mixPlan(p).minutes / 60;
     const total = p.hours;
     const s = run(sim(fdt), fdt, 1e9, mix);
@@ -366,13 +440,17 @@
     const mix = mixPlan(p).minutes / 60;
     const bulk = teglia ? 0.5 : p.style === 'roman' ? 0.5 : 1;
     const tauBalls = teglia ? TEGLIA_TAU : BALL_TAU;
+    const pz = p._pause, pauseH = pz ? pz.hours : 0;
+    const cool = id => { if (pz && pz.before === id) run(s, p.fridgeTemp, (pz.mass ? BULK_TAU : tauBalls) + 0.6, pz.hours); };
     const s = run(sim(fdt), fdt, 1e9, mix);
+    cool('bulk');
     run(s, p.room, BULK_TAU, bulk);
+    cool('ball'); cool('preCold');
     const preColdTau = teglia ? BULK_TAU : tauBalls;
     const preCold = preColdHours != null ? (run(s, p.room, preColdTau, preColdHours), preColdHours)
       : runUntil(s, p.room, preColdTau, yeast, GROWTH.preCold, 12);
     const preColdGrowth = yeast * s.eq;
-    const cold = p.hours - mix - bulk - preCold - outHours;
+    const cold = p.hours - mix - bulk - pauseH - preCold - outHours;
     if (!(cold >= 0)) return { mix, bulk, preCold, cold, out: outHours, growth: Infinity, tempAtCold: s.temp };
     const tempAtCold = s.temp;
     run(s, p.fridgeTemp, teglia ? BULK_TAU : tauBalls + 0.6, cold);
@@ -385,6 +463,8 @@
     const tauBalls = p.style === 'teglia' ? TEGLIA_TAU : BALL_TAU;
     const minOut = Math.max(MIN_OUT, warmTime(p.fridgeTemp, OUT_TARGET_TEMP, p.room, tauBalls));
     const notes = [];
+    // con un passaggio spostato le 2 h prima del frigo restano fisse anche col lievito già pesato
+    const pc = p._pause ? PRE_COLD_H : undefined;
 
     // Programma "a tempi fissi": PRE_COLD_H prima del frigo e OUT_H fuori frigo; il lievito si
     // dimensiona perché la crescita arrivi al traguardo esattamente all'infornata. Così più ore di
@@ -410,21 +490,21 @@
 
     const outFor = y => {
       const maxOut = p.hours;
-      const g = o => fridgeRun(p, fdt, y, o).growth - GROWTH.end;
+      const g = o => fridgeRun(p, fdt, y, o, pc).growth - GROWTH.end;
       if (g(minOut) >= 0) return minOut;            // già pronto con il minimo fuori frigo
-      if (!(fridgeRun(p, fdt, y, 0).cold >= 0)) return null;
+      if (!(fridgeRun(p, fdt, y, 0, pc).cold >= 0)) return null;
       // cerca la durata fuori frigo che porta esattamente al traguardo
       let hi = minOut;
-      while (hi < maxOut && !(g(hi) >= 0) && fridgeRun(p, fdt, y, hi).cold >= 0) hi += 0.5;
-      if (!(fridgeRun(p, fdt, y, hi).cold >= 0) || !(g(hi) >= 0)) return null;
+      while (hi < maxOut && !(g(hi) >= 0) && fridgeRun(p, fdt, y, hi, pc).cold >= 0) hi += 0.5;
+      if (!(fridgeRun(p, fdt, y, hi, pc).cold >= 0) || !(g(hi) >= 0)) return null;
       return bisect(g, minOut, hi, 30);
     };
 
     let out = outFor(yeast);
     if (fixedYeast == null) {
-      if (out === minOut && fridgeRun(p, fdt, yeast, minOut).growth > GROWTH.end * 1.02) {
+      if (out === minOut && fridgeRun(p, fdt, yeast, minOut, pc).growth > GROWTH.end * 1.02) {
         // troppo lievito per un frigo così lungo: riduci finché la crescita torna giusta
-        yeast = bisect(y => fridgeRun(p, fdt, y, minOut).growth - GROWTH.end, YEAST_MIN, yeast, 30);
+        yeast = bisect(y => fridgeRun(p, fdt, y, minOut, pc).growth - GROWTH.end, YEAST_MIN, yeast, 30);
         out = minOut;
       } else if (out == null) {
         // tempo troppo corto: aumenta il lievito finché il programma ci sta
@@ -435,17 +515,22 @@
       }
     } else if (out == null) out = minOut;
 
-    const r = fridgeRun(p, fdt, yeast, out);
+    const r = fridgeRun(p, fdt, yeast, out, pc);
     return { yeast, phases: fridgePhases(p, fdt, r), notes, finalGrowth: r.growth, minOut };
   }
 
   function fridgePhases(p, fdt, r) {
-    const teglia = p.style === 'teglia';
+    const teglia = p.style === 'teglia', pz = p._pause;
+    const at = id => pz && pz.before === id ? [{ id: 'pause', hours: pz.hours, mass: pz.mass }] : [];
+    const resumed = id => !!pz && pz.before === id;
     return [
       { id: 'mix', hours: r.mix, temp: fdt },
-      { id: 'bulk', hours: r.bulk },
-      ...(teglia ? [] : [{ id: 'ball', hours: 0 }]),
-      { id: 'preCold', hours: r.preCold, growth: r.preColdGrowth },
+      ...at('bulk'),
+      { id: 'bulk', hours: r.bulk, resumed: resumed('bulk') },
+      ...at('ball'),
+      ...(teglia ? [] : [{ id: 'ball', hours: 0, resumed: resumed('ball') }]),
+      ...at('preCold'),
+      { id: 'preCold', hours: r.preCold, growth: r.preColdGrowth, resumed: resumed('preCold') },
       { id: 'cold', hours: Math.max(0, r.cold), temp: r.tempOutOfFridge },
       ...(teglia ? [{ id: 'ball', hours: 0 }] : []),
       { id: 'out', hours: r.out, temp: r.tempAtBake, growth: GROWTH.end },
@@ -466,7 +551,7 @@
       case 'bulk': return p.fridge
         ? { title: teglia ? 'Riposo prima del frigo' : p.style === 'roman' ? 'Rilassamento' : 'Puntata', cue: 'Coperto, a temperatura ambiente',
             steps: [teglia ? 'Trasferisci in un contenitore unto e chiudi. Poi in frigo.' : 'Copri l’impasto e lascialo rilassare: non deve ancora crescere molto.'] }
-        : { title: 'Puntata', cue: `Circa +${growthPct(GROWTH.bulkRoom)}% di volume`,
+        : { title: 'Puntata', cue: (g => g < 10 ? 'Coperto, a temperatura ambiente: cresce poco, è normale' : `Circa +${g}% di volume`)(growthPct(ph.growth ?? GROWTH.bulkRoom)),
             steps: ['Copri l’impasto in un contenitore trasparente e segna il livello di partenza.', 'Il volume decide più dell’orologio: con ambiente più caldo arriva prima.'] };
       case 'ball': return {
         title: teglia ? 'Staglio' : 'Forma i panetti', cue: teglia ? 'Una porzione per teglia' : `Panetti da ${Math.round(ctx.q.ball)} g`,
@@ -482,6 +567,11 @@
         steps: teglia
           ? ['Lascia la massa coperta a temperatura ambiente.', 'Poi in frigo: con poco lievito e tante ore di frigo la crescita vera avviene dopo, in frigo e fuori frigo.']
           : ['Lascia i panetti coperti a temperatura ambiente: riprendono forza dopo la formatura.', 'Poi in frigo: con poco lievito e tante ore di frigo la crescita vera avviene dopo, in frigo e fuori frigo.'],
+      };
+      case 'pause': return {
+        title: ph.mass ? 'Massa in frigo' : 'Panetti in frigo', cue: `${fmt(p.fridgeTemp)} °C, ben chiuso, fino alla ripresa`,
+        steps: [ph.mass ? 'Metti l’impasto in un contenitore unto, chiudilo bene e mettilo in frigo.' : 'Metti i contenitori chiusi in frigo.',
+          'Il freddo rallenta quasi del tutto la lievitazione: il lievito è già dosato per questa sosta.'],
       };
       case 'cold': return {
         title: teglia ? 'Massa in frigo' : 'Frigorifero', cue: `${fmt(p.fridgeTemp)} °C, ben chiuso`,
@@ -503,7 +593,8 @@
         steps: [teglia ? 'Precuoci la base, poi completa con i condimenti.' : 'Stendi un panetto alla volta, condisci e inforna subito.', ...BAKE[p.style].steps],
       };
     } };
-    const base = build() || { title: ph.id, steps: [] };
+    let base = build() || { title: ph.id, steps: [] };
+    if (ph.resumed) base = { ...base, steps: [ph.id === 'preCold' && !teglia ? 'Tira fuori i panetti dal frigo.' : 'Tira fuori l’impasto dal frigo: si lavora anche freddo.', ...base.steps] };
     return PHASE_WHY[ph.id] ? { ...base, why: PHASE_WHY[ph.id] } : base;
   }
 
@@ -529,6 +620,7 @@
     if (!st) throw new Error('Stile sconosciuto: ' + p.style);
     const alerts = [];
     const target = (st.fdt[0] + st.fdt[1]) / 2;
+    p._pause = resolvePause(p, alerts);
 
     // 1) temperatura dell'impasto a fine lavorazione: esce dal bilancio termico
     //    con l'acqua alla temperatura che usi davvero (es. 4 °C dal frigo).
@@ -540,10 +632,15 @@
     let yeast;
     if (p.fridge) yeast = base.yeast;
     else {
-      const mixH = mixPlan(p).minutes / 60;
-      const s = run(sim(startTemp), startTemp, 1e9, mixH);
-      run(s, p.room, BULK_TAU, Math.max(0, p.hours - mixH));
-      yeast = clamp(GROWTH.end / s.eq, YEAST_MIN, YEAST_MAX);
+      let eq;
+      if (p._pause) eq = planRoomPaused(p, startTemp, 1).finalGrowth;
+      else {
+        const mixH = mixPlan(p).minutes / 60;
+        const s = run(sim(startTemp), startTemp, 1e9, mixH);
+        run(s, p.room, BULK_TAU, Math.max(0, p.hours - mixH));
+        eq = s.eq;
+      }
+      yeast = clamp(GROWTH.end / eq, YEAST_MIN, YEAST_MAX);
     }
     if (yeast >= YEAST_MAX) alerts.push('Tempo troppo breve: servirebbe più del 3% di lievito.');
 
@@ -602,6 +699,9 @@
       start: p.start ?? 0,
       end: t,
       estimatedBake,
+      // passaggi che si possono spostare più tardi, con il frigo nel frattempo (orari in ms)
+      movable: Object.fromEntries(Object.entries(pauseSlots(p)).map(([id, sl]) => [id, { earliest: (p.start ?? 0) + sl.offset * H, latest: (p.start ?? 0) + sl.latest * H }])),
+      pause: p._pause ? { before: p._pause.before, at: (p.start ?? 0) + (pauseSlots(p)[p._pause.before].offset + p._pause.hours) * H } : null,
       alerts,
     };
   }
