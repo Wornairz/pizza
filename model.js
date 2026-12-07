@@ -554,7 +554,7 @@
         : { title: 'Puntata', cue: (g => g < 10 ? 'Coperto, a temperatura ambiente: cresce poco, è normale' : `Circa +${g}% di volume`)(growthPct(ph.growth ?? GROWTH.bulkRoom)),
             steps: ['Copri l’impasto in un contenitore trasparente e segna il livello di partenza.', 'Il volume decide più dell’orologio: con ambiente più caldo arriva prima.'] };
       case 'ball': return {
-        title: teglia ? 'Staglio' : 'Forma i panetti', cue: teglia ? 'Una porzione per teglia' : `Panetti da ${Math.round(ctx.q.ball)} g`,
+        title: 'Staglio', cue: teglia ? 'Una porzione per teglia' : `Forma i panetti da ${Math.round(ctx.q.ball)}\u00a0g`,
         steps: teglia
           ? ['Rovescia la massa sul piano infarinato, dividi e forma una palla lenta per teglia.']
           : ['Dividi l’impasto e forma panetti tesi, chiudendo bene il fondo.',
