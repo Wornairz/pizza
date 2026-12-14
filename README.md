@@ -25,7 +25,7 @@ poi apri <http://localhost:8123>.
 - L'idratazione massima è la più bassa tra quella dello stile, dell'impastatrice e della farina
   (stimata dal W: `33 + 0,1375 × W`).
 
-Test del modello: `node --test test/`.
+Test del modello: `node --test`.
 
 Quando modifichi `model.js`, aggiorna il parametro `?v=` dello script in `index.html`,
 così il browser non usa una copia vecchia.
