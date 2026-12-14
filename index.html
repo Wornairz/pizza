@@ -195,9 +195,12 @@
   .plaque { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; border-radius: 12px; border: 2px solid var(--gold); background: var(--basil); color: #fff; box-shadow: 0 8px 18px -14px rgb(0 0 0 / .6); }
   .plaque.late { background: #5a3a00; }
   .plaque small { display: block; font: 700 .8rem var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--gold-soft); }
-  .plaque .when { font-size: 1.3rem; line-height: 1.2; white-space: nowrap; }
+  .plaque > div:first-child { flex: 1 1 auto; min-width: 0; }
+  /* sul telefono l'orario va a capo fra i pezzi (orario chiesto, giorno, ora), mai dentro un pezzo */
+  .plaque .when { font-size: 1.3rem; line-height: 1.2; }
+  .plaque .when > * { white-space: nowrap; }
   .plaque .when s { font-size: .9rem; opacity: .85; margin-right: 4px; }
-  .plaque .now { margin-left: auto; text-align: right; font: 700 1rem/1.25 var(--cond); min-width: 0; }
+  .plaque .now { flex: none; margin-left: auto; text-align: right; font: 700 1rem/1.25 var(--cond); white-space: nowrap; }
   .plaque .now span { display: block; font: 500 .9rem/1.3 var(--sans); color: var(--on-basil-muted); }
   .plaque .now i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--c, var(--gold)); box-shadow: 0 0 0 2px rgb(255 255 255 / .6); vertical-align: 1px; }
   .wake { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; border: 1.5px solid rgb(255 255 255 / .45); background: transparent; color: #fff; cursor: pointer; }
@@ -476,7 +479,7 @@
 </section>
 
 <!-- il ?v= va cambiato quando cambia model.js, così il browser non usa una copia vecchia -->
-<script src="model.js?v=2026-12-07b"></script>
+<script src="model.js?v=2026-12-14"></script>
 <script>
 (() => {
   'use strict';
@@ -491,6 +494,8 @@
   const dayKey = ms => new Date(ms).toDateString();
   const clock = ms => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   const when = ms => `${dayShort(ms)} · ${clock(ms)}`;
+  // per la targa: pezzi che vanno a capo interi
+  const whenHtml = ms => `<span>${esc(dayShort(ms))} ·</span> <span>${esc(clock(ms))}</span>`;
   const dur = h => { const m = Math.round(h * 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const chev = '<svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>';
@@ -942,13 +947,16 @@
     $('sum-meta').textContent = [qty, `${nf(p.hydration)}% d’acqua`, mc.label, p.fridge ? `frigo ${nf(p.fridgeTemp)} °C` : 'senza frigo'].join(' · ');
 
     // targa: orario dell'infornata; se il programma non ci sta, l'orario chiesto barrato e quello vero
-    const lateMin = Math.round((r.end - target) / MIN);
-    const late = lateMin >= 10;
+    // il modello dà sempre una fine finita; se così non fosse, meglio dirlo che mostrare "Invalid Date"
+    const known = Number.isFinite(r.end);
+    const lateMin = known ? Math.round((r.end - target) / MIN) : null;
+    const late = !known || lateMin >= 10;
     $('plaque').classList.toggle('late', late);
     $('plaque-label').textContent = late ? 'Pronta alle' : 'Si inforna';
-    $('plaque-when').innerHTML = late ? `<s>${esc(clock(target))}</s> ${esc(when(r.end))}` : esc(when(r.end));
+    $('plaque-when').innerHTML = !known ? `<s>${esc(clock(target))}</s> <span>?</span>` : late ? `<s>${esc(clock(target))}</s> ${whenHtml(r.end)}` : whenHtml(r.end);
     let lateHtml = '';
-    if (late) {
+    if (!known) lateHtml = `<div class="late-note" role="status"><p>Con queste impostazioni non riesco a calcolare quando sarà pronta: controlla le temperature e gli orari.</p></div>`;
+    else if (late) {
       const alt = p.fridge ? M.calculate({ ...p, fridge: false, measuredDoughTemp: undefined }) : null;
       const altOk = alt && Math.abs(alt.end - target) < 10 * MIN && p.hours >= st.roomWindow[0];
       lateHtml = `<div class="late-note" role="status"><p>Pronta ${lateMin} minuti dopo l’orario scelto: ${p.fridge ? 'il frigo allunga i tempi.' : 'con questa temperatura serve più tempo.'}</p>${altOk ? '<button type="button" id="no-fridge">Usa il programma senza frigo</button>' : ''}</div>`;

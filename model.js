@@ -154,6 +154,7 @@
   const BULK_TAU = 3.5;       // ore: massa intera in contenitore
   const TEGLIA_TAU = 2.2;     // ore: porzione stesa in teglia
   const OUT_TARGET_TEMP = 18; // °C: panetto pronto da stendere
+  const OUT_ROOM_GAP = 2;     // °C: in una stanza fredda il panetto si aspetta a 2 °C sotto l'ambiente
   const MIN_OUT = 2;          // ore minime fuori frigo
   const PRE_COLD_H = 2;       // ore a temperatura ambiente prima del frigo (dopo la puntata)
   const OUT_H = 4;            // ore fuori frigo prima di infornare
@@ -205,6 +206,12 @@
     if (env <= to) return Infinity;
     return Math.max(0, -tau * Math.log((env - to) / (env - from)));
   }
+
+  /** Temperatura a cui si aspetta il panetto fuori frigo: 18 °C, o poco sotto l'ambiente se la stanza è più fredda. */
+  function outTarget(room) { return Math.min(OUT_TARGET_TEMP, room - OUT_ROOM_GAP); }
+
+  /** Ore minime fuori frigo perché il panetto si scaldi (sempre finite, anche con la stanza sotto i 18 °C). */
+  function outWarmTime(p, tau) { return Math.max(MIN_OUT, warmTime(p.fridgeTemp, outTarget(p.room), p.room, tau)); }
 
   function bisect(f, lo, hi, iterations = 40) {
     let flo = f(lo);
@@ -351,7 +358,7 @@
     const add = (id, offset, after) => { const latest = p.hours - after; if (latest - offset >= 0.5) slots[id] = { offset, latest }; };
     if (p.fridge) {
       const tauBalls = teglia ? TEGLIA_TAU : BALL_TAU;
-      const out = Math.max(MIN_OUT, warmTime(p.fridgeTemp, OUT_TARGET_TEMP, p.room, tauBalls), OUT_H);
+      const out = Math.max(outWarmTime(p, tauBalls), OUT_H);
       const tail = PRE_COLD_H + PAUSE_MIN_COLD + out;
       add('bulk', mix, bulk + tail);
       if (!teglia) add('ball', mix + bulk, tail);
@@ -461,7 +468,7 @@
 
   function planFridge(p, fdt, fixedYeast) {
     const tauBalls = p.style === 'teglia' ? TEGLIA_TAU : BALL_TAU;
-    const minOut = Math.max(MIN_OUT, warmTime(p.fridgeTemp, OUT_TARGET_TEMP, p.room, tauBalls));
+    const minOut = outWarmTime(p, tauBalls);
     const notes = [];
     // con un passaggio spostato le 2 h prima del frigo restano fisse anche col lievito già pesato
     const pc = p._pause ? PRE_COLD_H : undefined;
@@ -581,7 +588,7 @@
         title: p.fridge ? 'Fuori frigo' : 'Appretto', cue: 'Panetti a +70–80%, morbidi e distesi',
         steps: [
           teglia ? 'Stendi la porzione nella teglia unta con le dita, senza schiacciare i bordi, e lascia lievitare coperto.' : 'Lascia i contenitori chiusi a temperatura ambiente.',
-          `Prima di stendere il panetto deve essere intorno a ${OUT_TARGET_TEMP}–20 °C e lasciare un’impronta che torna su lentamente.`,
+          (t => `Prima di stendere il panetto deve essere intorno a ${t < OUT_TARGET_TEMP ? fmt(t) : `${OUT_TARGET_TEMP}–20`} °C e lasciare un’impronta che torna su lentamente.`)(outTarget(p.room)),
         ],
       };
       case 'proof': return {
