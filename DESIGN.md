@@ -315,6 +315,8 @@ Una tavoletta verde basilico con bordo oro di 2px e angoli di 12px, fissa in cim
 ### Listino delle dosi
 Ogni ingrediente è una riga richiudibile alta almeno 64px: nome in Barlow 700 con una riga di dettaglio in fumo, poi una fila di puntini oro (2px) che riempie lo spazio, poi i grammi nel ruolo Numeral con l'unità minuscola. Le righe sono separate da un tratteggio di 1px. Aprendo una riga compare il perché, con il ruolo in grassetto. I totali chiudono lo stesso listino con la stessa struttura, numeri a 1.3rem.
 
+Finito l'impasto (all'orario di fine della fase «Impasta») le dosi sono già pesate e il listino si chiude in una sola riga alta 64px: "Dosi" dipinto, sotto "Impastato alle… · N g in tutto" in fumo, a destra la freccia pomodoro che ruota di 180° (rosa pomodoro in scuro). Toccandola il listino si riapre sotto un tratteggio, con una comparsa di .22s; resta aperto finché non si richiude. Da 900px in su, senza il listino accanto, la pagina diventa una colonna sola di 760px al centro.
+
 ### Lavagne del procedimento
 Una lavagna per giorno, preceduta dall'intestazione del giorno in Label basilico chiusa da un filo oro di 2px che arriva al margine. Ogni lavagna è una scheda bianca con angoli di 14px e padding orizzontale di 14px; ogni riga è una griglia: targhetta dell'orario (colonna di 62px), nome della fase, puntini di guida, durata a destra; sotto, l'indicazione in fumo e "Cosa fare e perché" in pomodoro.
 - **Targhetta dell'orario:** Time su colore di fase al 40% sullo smalto, angoli di 8px.

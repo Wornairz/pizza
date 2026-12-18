@@ -246,6 +246,24 @@
   .tot:last-child { border-bottom: 0; }
   .tot .dots { transform: translateY(-5px); }
   .tot b { font: 800 1.3rem/1 var(--cond); color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* finito di impastare le dosi non servono più: il listino si chiude in una riga, e si riapre a richiesta */
+  #dosi.folded { padding-block: 0; }
+  #dosi.folded.open { padding-bottom: 14px; }
+  #dosi.folded h2 { margin: 0; }
+  .dosi-fold { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin: 0; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .dosi-fold > span { flex: 1 1 auto; min-width: 0; }
+  .dosi-fold small { display: block; margin-top: 2px; font: 500 .9rem/1.35 var(--sans); color: var(--muted); }
+  .dosi-fold[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dosi-fold .chev { color: #f08a72; } }
+  :root[data-theme="dark"] .dosi-fold .chev { color: #f08a72; }
+  .dosi-fold:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 10px; }
+  #dosi.folded.open #dosi-body { border-top: 1px dashed var(--line); animation: unfold .22s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes unfold { from { opacity: 0; transform: translateY(-4px); } }
+  @media (min-width: 900px) {
+    /* senza il listino accanto, il procedimento prende il centro della pagina */
+    #result .wrap.after-mix { grid-template-columns: minmax(0, 760px); justify-content: center; }
+    #result .wrap.after-mix .dosi { position: static; }
+  }
   .ice { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: .92rem; }
 
   /* ---------- risultato: procedimento, una lavagna per giorno ---------- */
@@ -464,10 +482,12 @@
     <div class="alerts full" id="alerts"></div>
     <section class="card board dosi" id="dosi" aria-labelledby="h-dosi">
       <h2 class="script" id="h-dosi">Dosi</h2>
-      <div id="ingredients"></div>
-      <div class="facts" id="facts"></div>
-      <details class="style-more" id="style-more"></details>
-      <p class="ice" id="ice-tip" hidden></p>
+      <div id="dosi-body">
+        <div id="ingredients"></div>
+        <div class="facts" id="facts"></div>
+        <details class="style-more" id="style-more"></details>
+        <p class="ice" id="ice-tip" hidden></p>
+      </div>
     </section>
     <section class="proc" id="procedimento" aria-labelledby="h-proc">
       <div class="proc-head"><h2 class="script" id="h-proc">Procedimento</h2><button type="button" class="bell" id="notify" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#i-bell"/></svg><span id="notify-label">Avvisami</span></button></div>
@@ -877,6 +897,7 @@
   /* ---------- schermata 2 ---------- */
 
   let input = null, measured = null, current = null, lastChanged = '';
+  let dosiOpen = false, dosiHead = ''; // dosi riaperte a mano dopo l'impasto
 
   // fasi da mostrare: la formatura dura davvero ~10 minuti, presi dalla fase che la segue
   function steps(phases) {
@@ -1057,7 +1078,30 @@
       text = `<i style="--c:var(--ph-${ph.id})" aria-hidden="true"></i>Ora: ${esc(ph.title)}<span>fino alle ${clock(ph.to)}</span>`;
     }
     $('now-text').innerHTML = text;
+    foldDosi(t);
   }
+
+  // finito l'impasto le dosi sono già pesate: il listino si chiude in una riga che si riapre al tocco
+  function foldDosi(t) {
+    const { phases, r } = current;
+    const mix = phases.find(x => x.id === 'mix');
+    const folded = !!mix && t >= mix.to;
+    const head = folded
+      ? `<button type="button" class="dosi-fold" aria-controls="dosi-body"><span>Dosi<small>Impastato alle ${clock(mix.to)} · ${grams(r.dough.total)} g in tutto</small></span>${chev}</button>`
+      : 'Dosi';
+    if (head !== dosiHead) { $('h-dosi').innerHTML = head; dosiHead = head; }
+    const open = !folded || dosiOpen;
+    $('dosi').classList.toggle('folded', folded);
+    $('dosi').classList.toggle('open', folded && dosiOpen);
+    $('dosi').parentElement.classList.toggle('after-mix', folded);
+    $('dosi-body').hidden = !open;
+    $('h-dosi').querySelector('button')?.setAttribute('aria-expanded', String(open));
+  }
+  $('h-dosi').addEventListener('click', e => {
+    if (!e.target.closest('.dosi-fold')) return;
+    dosiOpen = !dosiOpen;
+    foldDosi(Date.now());
+  });
   setInterval(() => { if (!$('result').hidden && current) render(); }, 5 * MIN);
   setInterval(() => { if (!$('result').hidden) updateNow(); }, MIN);
 
@@ -1131,7 +1175,7 @@
     const p = readInput(), err = validate(p);
     showError(err);
     if (err) return;
-    input = p; measured = null; lastChanged = ''; saved = false;
+    input = p; measured = null; lastChanged = ''; saved = false; dosiOpen = false;
     save(); syncSaved(); render(); show('result');
   });
   $('edit').onclick = () => show('setup');
